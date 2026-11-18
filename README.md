@@ -195,13 +195,37 @@ chat-analyzer-bot/
 
 ---
 
+## 📊 Dashboard Web & Estadísticas
+
+El proyecto incluye un **Dashboard Web interactivo** para visualizar en tiempo real las métricas y estadísticas de los mensajes analizados (tanto desde Telegram como desde la propia web).
+
+### Características del Dashboard:
+- 📈 **Métricas Clave (KPIs)**: Total de mensajes, porcentaje de toxicidad, promedio de ghosting y confianza del modelo.
+- 🎭 **Gráficos Interactivos**:
+  - Distribución de emociones (Dona)
+  - Intenciones detectadas (Barras)
+  - Nivel de riesgo (Torta)
+  - Comparativa de toxicidad
+- ⚡ **Simulador de Análisis en Vivo**: Prueba cualquier mensaje directamente en la web y observa cómo se actualizan las métricas al instante.
+- 📋 **Historial en Tiempo Real**: Registro detallado de todos los mensajes con sugerencias de respuesta y badges de riesgo.
+
+### Cómo iniciarlo:
+- **Junto con el Bot:** Al ejecutar `python bot.py`, el dashboard se inicia automáticamente en segundo plano.
+- **Modo independiente:**
+  ```bash
+  python dashboard.py
+  ```
+- **Abrir en el navegador:** Accede a [http://localhost:5000](http://localhost:5000)
+
+---
+
 ## 🔮 Posibles Mejoras
 
 - [ ] **Modelo personalizado**: Entrenar con dataset propio para mayor precisión
 - [ ] **Soporte multimedia**: Análisis de imágenes, audios y documentos
-- [ ] **Dashboard web**: Visualización de métricas y estadísticas
-- [ ] **API REST**: Exponer funcionalidades como servicio web
-- [ ] **Base de datos**: Almacenamiento anonimizado para análisis longitudinal
+- [x] **Dashboard web**: Visualización de métricas y estadísticas (Disponible en `http://localhost:5000`)
+- [x] **API REST**: Exponer funcionalidades como servicio web (`/api/metrics`, `/api/history`, `/api/analyze`)
+- [x] **Base de datos**: Almacenamiento SQLite para análisis longitudinal e historial
 - [ ] **Dockerización**: Contenedor para despliegue en la nube
 - [ ] **Soporte multi-idioma**: Ampliar a inglés, portugués, etc.
 - [ ] **Historial de conversaciones**: Analizar evolución de emociones en el tiempo

@@ -1,19 +1,33 @@
 import os
 import random
-from telegram import Update
-from telegram.ext import ApplicationBuilder, MessageHandler, filters, ContextTypes
+import html
+import database
 
-from predict import analizar_texto
-
-# ─── Configuración ──────────────────────────────────────
+# ─── Configuración previa ───────────────────────────────
 
 TOKEN = os.getenv("TELEGRAM_TOKEN")
 
+# Si no está en las variables de entorno, intentar leerlo desde .env
 if not TOKEN:
-    print("❌ ERROR: Variable TELEGRAM_TOKEN no configurada")
-    print("📌 Configuración:")
-    print("   En PowerShell: $env:TELEGRAM_TOKEN='tu_token_aqui'")
+    env_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    if os.path.exists(env_file):
+        with open(env_file, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith("TELEGRAM_TOKEN="):
+                    TOKEN = line.split("=", 1)[1].strip("\"' ")
+
+if not TOKEN:
+    print("❌ ERROR: Variable TELEGRAM_TOKEN no configurada", flush=True)
+    print("📌 Configuración:", flush=True)
+    print("   En PowerShell: $env:TELEGRAM_TOKEN='tu_token_aqui'", flush=True)
+    print("   O crea un archivo .env con: TELEGRAM_TOKEN=tu_token_aqui", flush=True)
     exit(1)
+
+from telegram import Update
+from telegram.ext import ApplicationBuilder, MessageHandler, CommandHandler, filters, ContextTypes
+
+from predict import analizar_texto
 
 # ─── Datos ──────────────────────────────────────────────
 
@@ -181,25 +195,79 @@ def obtener_texto(diccionario, clave, default="normal"):
 
 def formatear_respuesta(datos: dict) -> str:
     return (
-        f"{datos['emoji_principal']} *Análisis del mensaje que te enviaron*\n"
+        f"{datos['emoji_principal']} <b>Análisis del mensaje que te enviaron</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"{datos['emoji_emocion']} *Emoción detectada:* {datos['emocion']}\n"
-        f"🚩 *Toxicidad:* {datos['toxicidad']}\n"
-        f"🧠 *Intención:* {datos['intencion']}\n"
-        f"💔 *Ghosting:* {datos['ghosting_bar']} {datos['ghosting']}%\n"
-        f"🔥 *Riesgo:* {datos['riesgo']}\n"
+        f"{datos['emoji_emocion']} <b>Emoción detectada:</b> {html.escape(str(datos['emocion']))}\n"
+        f"🚩 <b>Toxicidad:</b> {html.escape(str(datos['toxicidad']))}\n"
+        f"🧠 <b>Intención:</b> {html.escape(str(datos['intencion']))}\n"
+        f"💔 <b>Ghosting:</b> {datos['ghosting_bar']} {datos['ghosting']}%\n"
+        f"🔥 <b>Riesgo:</b> {html.escape(str(datos['riesgo']))}\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"💡 *Qué significa:*\n{datos['interpretacion']}\n\n"
-        f"💬 *Cómo responder:*\n{datos['sugerencia']}"
+        f"💡 <b>Qué significa:</b>\n{html.escape(str(datos['interpretacion']))}\n\n"
+        f"💬 <b>Cómo responder:</b>\n{html.escape(str(datos['sugerencia']))}"
     )
 
-# ─── Handler principal ──────────────────────────────────
+def formatear_respuesta_plana(datos: dict) -> str:
+    return (
+        f"{datos['emoji_principal']} Análisis del mensaje que te enviaron\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"{datos['emoji_emocion']} Emoción detectada: {datos['emocion']}\n"
+        f"🚩 Toxicidad: {datos['toxicidad']}\n"
+        f"🧠 Intención: {datos['intencion']}\n"
+        f"💔 Ghosting: {datos['ghosting_bar']} {datos['ghosting']}%\n"
+        f"🔥 Riesgo: {datos['riesgo']}\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"💡 Qué significa:\n{datos['interpretacion']}\n\n"
+        f"💬 Cómo responder:\n{datos['sugerencia']}"
+    )
+
+# ─── Handlers ──────────────────────────────────────────
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    print("👋 Comando /start recibido en Telegram", flush=True)
+    mensaje = (
+        "👋 <b>¡Hola! Soy Chat Analyzer Bot.</b>\n\n"
+        "Envíame o reenvíame cualquier mensaje que te hayan mandado (por ejemplo: "
+        "<i>'¿por qué no respondes?'</i>, <i>'ok'</i>, <i>'te quiero mucho'</i>) "
+        "y analizaré la emoción, intención y te daré sugerencias sobre cómo responder."
+    )
+    try:
+        await update.message.reply_text(mensaje, parse_mode="HTML")
+    except Exception:
+        await update.message.reply_text("👋 ¡Hola! Soy Chat Analyzer Bot.\nEnvíame cualquier mensaje y te diré qué significa y cómo responder.")
 
 async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.message.text:
+        if update.message:
+            await update.message.reply_text("💬 Por favor envíame un mensaje de texto para que pueda analizarlo.")
+        return
+
     try:
         texto = update.message.text
+        print(f"📩 Mensaje recibido para analizar: '{texto}'", flush=True)
         
         emocion, toxicidad, ghosting, riesgo, intencion, confianza = analizar_texto(texto)
+        interpretacion = obtener_texto(INTERPRETACIONES, intencion)
+        sugerencia = obtener_texto(SUGERENCIAS, intencion)
+        
+        # Guardar en base de datos para estadísticas en el Dashboard
+        try:
+            database.guardar_analisis(
+                texto=texto,
+                emocion=emocion,
+                toxicidad=toxicidad,
+                intencion=intencion,
+                ghosting=ghosting,
+                riesgo=riesgo,
+                confianza=confianza,
+                interpretacion=interpretacion,
+                sugerencia=sugerencia,
+                origen="telegram"
+            )
+        except Exception as db_err:
+            print(f"⚠️ Error guardando en base de datos: {db_err}")
         
         datos = {
             "emoji_principal": EMOJIS.get(intencion, "💬"),
@@ -210,16 +278,25 @@ async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "ghosting": ghosting,
             "ghosting_bar": construir_barra(ghosting),
             "riesgo": riesgo,
-            "interpretacion": obtener_texto(INTERPRETACIONES, intencion),
-            "sugerencia": obtener_texto(SUGERENCIAS, intencion),
+            "interpretacion": interpretacion,
+            "sugerencia": sugerencia,
         }
         
         respuesta = formatear_respuesta(datos)
-        await update.message.reply_text(respuesta, parse_mode="Markdown")
+        try:
+            await update.message.reply_text(respuesta, parse_mode="HTML")
+        except Exception as html_err:
+            print(f"⚠️ Fallo parseo HTML en Telegram ({html_err}), enviando texto plano...")
+            await update.message.reply_text(formatear_respuesta_plana(datos))
+        
+        print("✅ Análisis enviado a Telegram con éxito.", flush=True)
         
     except Exception as e:
-        print(f"❌ Error: {e}")
-        await update.message.reply_text("⚠️ Ocurrió un error al procesar el mensaje.")
+        import traceback
+        print(f"❌ Error al procesar mensaje: {e}")
+        traceback.print_exc()
+        if update.message:
+            await update.message.reply_text("⚠️ Ocurrió un error al procesar el mensaje.")
 
 # ─── Inicialización ─────────────────────────────────────
 
@@ -227,10 +304,20 @@ def main():
     print("🤖 Bot de análisis de mensajes activo...")
     print("📌 Analizo los mensajes que TE ENVÍAN y te digo cómo responder")
     
+    # Iniciar Dashboard Web en segundo plano
+    try:
+        from dashboard import iniciar_servidor_dashboard
+        iniciar_servidor_dashboard(port=5000, background=True)
+    except Exception as dash_err:
+        print(f"⚠️ No se pudo iniciar el dashboard en segundo plano: {dash_err}")
+    
     app = ApplicationBuilder().token(TOKEN).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("help", start))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, responder))
     
-    print("🟢 Bot corriendo... Esperando mensajes")
+    print("🟢 Bot corriendo correctamente. ¡Ve a Telegram y envíale un mensaje!", flush=True)
+    app.run_polling()
     app.run_polling()
 
 if __name__ == "__main__":

@@ -1,12 +1,20 @@
 # predict.py - Versión para pysentimiento 0.7.3
+import os
+
+# Forzar lectura de la caché local para evitar reintentos de conexión lentos con huggingface.co
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+
 from pysentimiento import create_analyzer
 
 # ─── Modelos preentrenados ─────────────────────────
 
-print("🔄 Cargando modelos de pysentimiento...")
+print("🔄 Cargando modelos de pysentimiento desde la memoria local...", flush=True)
 emotion_analyzer = create_analyzer(task="emotion", lang="es")
+print("✅ Modelo de emociones cargado.", flush=True)
 hate_analyzer = create_analyzer(task="hate_speech", lang="es")
-print("✅ Modelos cargados correctamente")
+print("✅ Modelo de toxicidad cargado.", flush=True)
+print("✅ Todos los modelos cargados correctamente.", flush=True)
 
 # ─── Intención (reglas mejoradas) ─────────────────────
 
@@ -90,15 +98,27 @@ def calcular_ghosting(texto, intencion, emocion):
     
     return max(0, min(score, 95))
 
+# ─── Comprobar toxicidad ──────────────────────────────
+
+def es_toxico(hate_result):
+    if hate_result is None:
+        return False
+    output = getattr(hate_result, 'output', hate_result)
+    if isinstance(output, (list, tuple, set)):
+        return any(label in ["hateful", "targeted", "aggressive"] for label in output)
+    elif isinstance(output, str):
+        return output in ["hateful", "targeted", "aggressive"]
+    return False
+
 # ─── Calcular riesgo ───────────────────────────────────
 
 def calcular_riesgo(hate_result, intencion, emocion):
-    # Verificar si hay hate_speech
-    if hate_result.output == "hateful" or hate_result.output == "targeted":
+    # Verificar si hay toxicidad o hate_speech
+    if es_toxico(hate_result):
         return "🔴 Alto"
     elif intencion in ["celos", "reclamo", "ruptura", "manipulacion", "agresion"]:
         return "🟡 Medio"
-    elif emocion in ["anger", "disgust"]:
+    elif emocion in ["anger", "disgust", "enojo", "disgusto"]:
         return "🟡 Medio"
     else:
         return "🟢 Bajo"
@@ -113,7 +133,8 @@ def mapear_emocion(emocion_raw):
         'surprise': 'sorpresa',
         'disgust': 'disgusto',
         'fear': 'miedo',
-        'neutral': 'neutral'
+        'neutral': 'neutral',
+        'others': 'neutral'
     }
     return emocion_map.get(emocion_raw, 'neutral')
 
@@ -130,7 +151,7 @@ def analizar_texto(texto):
         emocion = mapear_emocion(emocion_raw)
         
         # Toxicidad (basada en hate_speech)
-        toxicidad = "si" if hate_pred.output in ["hateful", "targeted"] else "no"
+        toxicidad = "si" if es_toxico(hate_pred) else "no"
         
         # Intención (reglas)
         intencion = detectar_intencion(texto)
